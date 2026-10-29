@@ -1,6 +1,10 @@
 /* Loaded before the legacy theme. Important rules in this first layer own
    admin and veterinarian component geometry; navigation and dialog visibility remain unchanged. */
 @layer admin-interface {
+body.enterprise-ui #mainContent :is(.admin-vaccinations-page,.vet-vaccinations-page) select[hidden],
+body.enterprise-ui #mainContent:is(.admin-vaccinations-page,.vet-vaccinations-page) select[hidden] {
+    display:none!important;
+}
 /* Vaccination actions stack within the cell instead of colliding with status copy. */
 body.enterprise-ui:is([data-user-role="admin"],[data-user-role="veterinarian"]) #mainContent .vaccination-table :is(th,td):last-child {
     min-width:190px!important; width:210px!important;

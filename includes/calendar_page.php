@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/appointment_time.php';
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/functions.php';
 $calendarRole = $calendarRole ?? ($_SESSION['role'] ?? 'staff');
@@ -187,6 +188,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $petId = (int)($_POST['pet_id'] ?? 0);
         $requestedDate = trim($_POST['requested_date'] ?? '');
         $scheduledDate = trim($_POST['scheduled_date'] ?? '');
+        $requestedDate = future_appointment_time($requestedDate);
+        $scheduleProvided = $scheduledDate !== '';
+        $scheduledDate = $scheduleProvided ? future_appointment_time($scheduledDate) : null;
         $duration = max(15, min(180, (int)($_POST['duration_minutes'] ?? 30)));
         $vetId = (int)($_POST['assigned_vet_id'] ?? 0);
         $reason = trim($_POST['reason'] ?? '');
@@ -201,7 +205,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $vetStmt->execute();
             $validVet = $vetStmt->get_result()->fetch_assoc();
         }
-        if (!$validPet || !$requestedDate || !$reason || ($vetId && !$validVet)) {
+        if (!$requestedDate || ($scheduleProvided && !$scheduledDate)) {
+            flash('error', 'Choose a date and time later than now (clinic time, UTC+8).');
+        } elseif (!$validPet || !$reason || ($vetId && !$validVet)) {
             flash('error', 'Choose an approved client pet, a valid date, and enter the appointment reason.');
         } else {
             $status = ($calendarRole === 'admin' && $scheduledDate && $vetId) ? 'approved' : 'pending';
@@ -635,6 +641,23 @@ const unavailableDetails=item=>'';
  document.querySelector('[data-open-clinic-schedule]')?.addEventListener('click',()=>{if(scheduleFilter)scheduleFilter.value='';applyScheduleFilter(false);open(dialogs.clinic)});
  document.querySelectorAll('[data-calendar-payload]').forEach(button=>button.addEventListener('click',event=>{event.stopPropagation();const item=JSON.parse(button.dataset.calendarPayload);if(item.kind==='workforce'&&['clinic_schedule','available'].includes(item.raw_status||item.status)&&dialogs.clinic){const date=button.closest('[data-calendar-date]')?.dataset.calendarDate||String(item.starts_at||'').slice(0,10);openClinicScheduleDate(date);return;}detailTitle.textContent=item.title;detailContent.innerHTML=`<dl><div><dt>Type</dt><dd>${item.identifier?`${H(item.identifier)} · `:''}${H((item.kind==='appointment'?'appointment':item.status).replaceAll('_',' '))}</dd></div><div><dt>Time</dt><dd>${H(item.time)}</dd></div><div><dt>Status</dt><dd>${H((item.approval_status||item.status).replaceAll('_',' '))}</dd></div>${item.client?`<div><dt>Client</dt><dd>${H(item.client)}</dd></div>`:''}${item.veterinarian?`<div><dt>Veterinarian</dt><dd>${H(item.veterinarian)}</dd></div>`:''}<div><dt>Details</dt><dd>${H(item.details||'No details.')}</dd></div>${item.attention?`<div class="attention-note"><dt>Needs attention</dt><dd>${H(item.attention)}</dd></div>`:''}</dl>${unavailableDetails(item)}${resolution(item)}${item.url?`<a class="button-primary calendar-record-link" href="${H(item.url)}">${item.attention?'Resolve appointment':'Open appointment record'}</a>`:''}${markUnavailableButton(item)}`;resetActions();if(deleteForm){deleteForm.hidden=!item.can_delete;document.getElementById('deleteScheduleId').value=item.block_id||''}if(deleteSeries){deleteSeries.hidden=!(item.can_delete&&item.is_recurring&&item.recurrence_group);document.getElementById('deleteScheduleGroup').value=item.recurrence_group||''}if(approveForm){approveForm.hidden=!item.can_approve;document.getElementById('approveScheduleId').value=item.block_id||''}if(denyForm){denyForm.hidden=!item.can_approve;document.getElementById('denyScheduleId').value=item.block_id||''}open(dialogs.detail)}));
  const requestedAvailability=Number(new URLSearchParams(location.search).get('availability_id')||0);if(requestedAvailability){const focused=[...document.querySelectorAll('[data-calendar-payload]')].find(button=>{try{return Number(JSON.parse(button.dataset.calendarPayload).block_id||0)===requestedAvailability}catch(_){return false}});if(focused)setTimeout(()=>{focused.click();focused.scrollIntoView({block:'center'})},80)}
+})();
+</script>
+<script>
+(() => {
+ const fields=['calendarRequestedDate','calendarScheduledDate'].map(id=>document.getElementById(id)).filter(Boolean);
+ const serverNow=<?=json_encode((int)floor(microtime(true)*1000))?>;
+ const started=performance.now();
+ const update=()=>{
+   const now=serverNow+performance.now()-started;
+   const nextMinute=Math.floor(now/60000)*60000+60000;
+   const minimum=new Date(nextMinute+8*60*60*1000).toISOString().slice(0,16);
+   fields.forEach(field=>{field.min=minimum;field.setCustomValidity(field.value && field.value<minimum?'Choose a date and time later than now (clinic time, UTC+8).':'');});
+ };
+ fields.forEach(field=>{field.addEventListener('input',update);field.addEventListener('focus',update);});
+ const form=fields[0]?.form;
+ form?.addEventListener('submit',event=>{update();if(!form.reportValidity())event.preventDefault();});
+ update();setInterval(update,1000);
 })();
 </script>
 </main></div><?php include __DIR__ . '/footer.php'; ?>

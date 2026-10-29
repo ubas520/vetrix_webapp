@@ -850,7 +850,7 @@ function showToast(message,type='info'){
       const trigger=event.target.closest('[data-record-detail],[data-detail-json]');
       if(!trigger)return;
       if(event.target.closest('a[data-detail-bypass]')) return;
-      const interactive=event.target.closest('button,input,select,textarea,label,form');
+      const interactive=event.target.closest('a,button,input,select,textarea,label,form');
       if(interactive && interactive!==trigger)return;
       const raw=trigger.dataset.recordDetail || trigger.dataset.detailJson;
       if(!raw)return;

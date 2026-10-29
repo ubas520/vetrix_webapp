@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/_bootstrap.php';
+require_once __DIR__ . '/../../../includes/appointment_time.php';
 $method = mobile_api_require_method(['POST', 'PATCH']);
 $auth = mobile_api_authenticate($conn);
 $userId = (int) $auth['id'];
@@ -149,16 +150,19 @@ if ($requestedRaw === '') {
     $preferredTime = mobile_api_string($input, isset($input['preferred_time']) ? 'preferred_time' : 'preferredTime');
     if ($preferredDate !== '' && $preferredTime !== '') {
         try {
-            $datePart = (new DateTimeImmutable($preferredDate))->format('Y-m-d');
-            $timePart = (new DateTimeImmutable($preferredTime))->format('H:i:s');
-            $requestedRaw = $datePart . ' ' . $timePart;
+            $timePart=null;
+            foreach (['H:i','H:i:s','g:i A','h:i A'] as $format) {
+                $parsed=DateTimeImmutable::createFromFormat('!'.$format,strtoupper($preferredTime),new DateTimeZone('Asia/Shanghai'));
+                if ($parsed && $parsed->format($format)===strtoupper($preferredTime)) { $timePart=$parsed->format('H:i:s'); break; }
+            }
+            $requestedRaw = $timePart ? $preferredDate . ' ' . $timePart : '';
         } catch (Throwable) {
             $requestedRaw = '';
         }
     }
 }
 
-$requestedDate = mobile_api_datetime($requestedRaw);
+$requestedDate = future_appointment_time($requestedRaw);
 $errors = [];
 if ($petId < 1) {
     $errors['pet_id'] = 'Choose one of your approved pets.';
@@ -169,8 +173,8 @@ if ($serviceType === '' || mobile_api_text_length($serviceType) > 80) {
 if ($concern === '' || mobile_api_text_length($concern) > 1000) {
     $errors['concern'] = 'Describe the concern using 1 to 1,000 characters.';
 }
-if ($requestedDate === null || strtotime($requestedDate) <= time()) {
-    $errors['requested_date'] = 'Choose a valid future date and time.';
+if ($requestedDate === null) {
+    $errors['requested_date'] = 'Choose a date and time later than now (clinic time, UTC+8).';
 }
 if ($errors !== []) {
     mobile_api_error(422, 'Check the appointment details.', $errors);
