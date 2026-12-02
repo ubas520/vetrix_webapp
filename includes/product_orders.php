@@ -106,7 +106,7 @@ function order_get(mysqli $conn, int $id, ?int $client = null, bool $lock = fals
     $order['receipt'] = null;
     if ($order['status'] === 'completed' && $order['transaction_id']) {
         $transaction = (int) $order['transaction_id'];
-        $receipt = order_db($conn, "SELECT id,transaction_date,total_amount,notes FROM pos_transactions WHERE id=? AND client_id=? AND payment_status='paid'", 'ii', [$transaction, (int) $order['client_id']])->get_result()->fetch_assoc();
+        $receipt = order_db($conn, "SELECT t.*, c.full_name AS client_name, h.full_name AS cashier_name FROM pos_transactions t LEFT JOIN users c ON c.id=t.client_id LEFT JOIN users h ON h.id=t.handled_by WHERE t.id=? AND t.client_id=? AND t.payment_status='paid'", 'ii', [$transaction, (int) $order['client_id']])->get_result()->fetch_assoc();
         if ($receipt) {
             $receipt['receipt_number'] = null;
             if (order_has_column($conn, 'pos_receipts', 'receipt_number')) {
@@ -117,8 +117,20 @@ function order_get(mysqli $conn, int $id, ?int $client = null, bool $lock = fals
                 $receipt['cash_received'] = str_replace(',', '', $cash[1]);
                 $receipt['change'] = str_replace(',', '', $cash[2]);
             }
-            unset($receipt['notes']);
+            // Only expose the order-generated note printed on this client's receipt.
+            $note = explode("\n", (string) $receipt['notes'], 2)[0];
+            if (!str_starts_with($note, 'Product order #' . $id . ' / ')) $note = '';
+            $tx = $receipt;
+            $tx['payment_method'] ??= $order['payment_method'] === 'clinic' ? 'cash' : 'qr';
+            $receipt = array_intersect_key($receipt, array_flip(['id','transaction_date','total_amount','receipt_number','cash_received','change']));
+            $receipt['receipt_number'] ??= 'VTX-' . str_pad((string) $transaction, 6, '0', STR_PAD_LEFT);
             $receipt['items'] = order_db($conn, 'SELECT item_name,unit_price,quantity,line_total FROM pos_transaction_items WHERE transaction_id=? ORDER BY id', 'i', [$transaction])->get_result()->fetch_all(MYSQLI_ASSOC);
+            require_once __DIR__ . '/../staff/receipt_shared.php';
+            $receipt['lines'] = staff_receipt_text_lines([
+                'tx' => $tx, 'items' => $receipt['items'], 'receipt_number' => $receipt['receipt_number'],
+                'cash' => isset($receipt['cash_received']) ? (float) $receipt['cash_received'] : null,
+                'change' => isset($receipt['change']) ? (float) $receipt['change'] : null, 'note' => $note,
+            ]);
             $order['receipt'] = $receipt;
         }
     }

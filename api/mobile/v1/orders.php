@@ -7,6 +7,12 @@ require_once dirname(__DIR__, 3) . '/includes/product_orders.php';
 ensure_product_order_schema($conn);
 try {
     if ($method === 'GET') {
+        if (isset($_GET['receipt_pdf'])) {
+            $order = order_get($conn, (int) ($_GET['id'] ?? 0), $user['id']);
+            if (!$order['receipt']) mobile_api_error(404, 'Receipt unavailable for this order.');
+            require_once dirname(__DIR__, 3) . '/includes/product_receipt_pdf.php';
+            mobile_api_success(['pdf' => base64_encode(product_receipt_pdf($order['receipt']['lines']))]);
+        }
         if (isset($_GET['id'])) mobile_api_success(['order' => order_get($conn, (int) $_GET['id'], $user['id'])]);
         mobile_api_success(['orders' => order_list($conn, $user['id']), 'payment_options' => order_payment_options($conn)]);
     }
