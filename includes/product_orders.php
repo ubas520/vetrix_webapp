@@ -103,6 +103,25 @@ function order_get(mysqli $conn, int $id, ?int $client = null, bool $lock = fals
     $order['items'] = order_db($conn, 'SELECT item_id,item_name,unit_price,quantity,line_total FROM product_order_items WHERE order_id=? ORDER BY item_id', 'i', [$id])->get_result()->fetch_all(MYSQLI_ASSOC);
     $order['proof'] = order_db($conn, 'SELECT id,reference,status,review_note,created_at,reviewed_at FROM product_order_proofs WHERE order_id=? ORDER BY id DESC LIMIT 1', 'i', [$id])->get_result()->fetch_assoc();
     $order['payment_recipient'] = order_recipient($conn, $id);
+    $order['receipt'] = null;
+    if ($order['status'] === 'completed' && $order['transaction_id']) {
+        $transaction = (int) $order['transaction_id'];
+        $receipt = order_db($conn, "SELECT id,transaction_date,total_amount,notes FROM pos_transactions WHERE id=? AND client_id=? AND payment_status='paid'", 'ii', [$transaction, (int) $order['client_id']])->get_result()->fetch_assoc();
+        if ($receipt) {
+            $receipt['receipt_number'] = null;
+            if (order_has_column($conn, 'pos_receipts', 'receipt_number')) {
+                $number = order_db($conn, 'SELECT receipt_number FROM pos_receipts WHERE transaction_id=?', 'i', [$transaction])->get_result()->fetch_row();
+                $receipt['receipt_number'] = $number[0] ?? null;
+            }
+            if (preg_match('/^Cash received: ₱([\d,.]+) \| Change: ₱([\d,.]+)$/mu', $receipt['notes'] ?? '', $cash)) {
+                $receipt['cash_received'] = str_replace(',', '', $cash[1]);
+                $receipt['change'] = str_replace(',', '', $cash[2]);
+            }
+            unset($receipt['notes']);
+            $receipt['items'] = order_db($conn, 'SELECT item_name,unit_price,quantity,line_total FROM pos_transaction_items WHERE transaction_id=? ORDER BY id', 'i', [$transaction])->get_result()->fetch_all(MYSQLI_ASSOC);
+            $order['receipt'] = $receipt;
+        }
+    }
     return $order;
 }
 
